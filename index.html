@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Control de Stock - Escáner</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    margin: 0;
+    padding: 16px;
+    background: #f4f5f7;
+    color: #1a1a1a;
+  }
+  h1 { font-size: 20px; text-align: center; margin: 0 0 16px; }
+  .card {
+    background: white;
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+    max-width: 480px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .modo-toggle {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    max-width: 480px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .modo-toggle button {
+    flex: 1;
+    padding: 12px;
+    border-radius: 10px;
+    border: 2px solid transparent;
+    font-weight: 600;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .modo-toggle button.entrada { background: #e3f6e5; color: #1b7a2c; }
+  .modo-toggle button.salida { background: #fde8e8; color: #b3261e; }
+  .modo-toggle button.activo.entrada { border-color: #1b7a2c; }
+  .modo-toggle button.activo.salida { border-color: #b3261e; }
+
+  input, select {
+    width: 100%;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid #ddd;
+    font-size: 15px;
+    margin-bottom: 10px;
+  }
+  label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #555;
+    display: block;
+    margin-bottom: 4px;
+  }
+  .btn {
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 10px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    color: white;
+  }
+  .btn-primario { background: #2563eb; }
+  .btn-confirmar { background: #16a34a; }
+  .btn-secundario { background: #6b7280; margin-top: 8px; }
+
+  #reader { width: 100%; border-radius: 12px; overflow: hidden; }
+
+  .producto-info { display: flex; gap: 12px; align-items: center; }
+  .producto-info img {
+    width: 80px; height: 80px; object-fit: cover; border-radius: 10px; background: #eee;
+  }
+  .producto-info .datos { flex: 1; }
+  .producto-info .datos h3 { margin: 0 0 4px; font-size: 16px; }
+  .producto-info .datos p { margin: 0; font-size: 13px; color: #666; }
+
+  .mensaje { padding: 10px; border-radius: 8px; margin-bottom: 10px; font-size: 14px; }
+  .mensaje.ok { background: #e3f6e5; color: #1b7a2c; }
+  .mensaje.error { background: #fde8e8; color: #b3261e; }
+
+  .oculto { display: none; }
+</style>
+</head>
+<body>
+
+<h1>📦 Control de Stock</h1>
+
+<div class="card">
+  <label>Tu nombre</label>
+  <input type="text" id="usuario" placeholder="Ej: Juan Pérez" />
+</div>
+
+<div class="modo-toggle">
+  <button class="entrada activo" id="btnModoEntrada" onclick="cambiarModo('entrada')">⬇️ Entrada</button>
+  <button class="salida" id="btnModoSalida" onclick="cambiarModo('salida')">⬆️ Salida</button>
+</div>
+
+<div class="card" id="cardEscaner">
+  <div id="reader"></div>
+  <button class="btn btn-secundario" onclick="reiniciarEscaneo()">🔄 Reiniciar cámara</button>
+  <label style="margin-top:12px;">O ingresá el código manualmente</label>
+  <input type="text" id="codigoManual" placeholder="Código de barras" />
+  <button class="btn btn-primario" onclick="buscarCodigoManual()">Buscar</button>
+</div>
+
+<div class="card oculto" id="cardProducto">
+  <div id="mensajeArea"></div>
+  <div class="producto-info">
+    <img id="prodImagen" src="" />
+    <div class="datos">
+      <h3 id="prodNombre"></h3>
+      <p id="prodDescripcion"></p>
+    </div>
+  </div>
+
+  <div style="margin-top:16px;">
+    <label>Cantidad</label>
+    <input type="number" id="cantidad" min="1" placeholder="Ej: 10" />
+
+    <div id="camposSalida" class="oculto">
+      <label>Trabajo / motivo</label>
+      <input type="text" id="trabajo" placeholder="Ej: Obra Belgrano" />
+      <label>Entregado a</label>
+      <input type="text" id="entregadoA" placeholder="Nombre de quien retira" />
+    </div>
+
+    <button class="btn btn-confirmar" id="btnConfirmar" onclick="confirmarMovimiento()">Confirmar</button>
+    <button class="btn btn-secundario" onclick="cancelarProducto()">Cancelar / escanear otro</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+  // ⚠️ URL de tu Apps Script (Web App). Reemplazá si alguna vez cambia la implementación.
+  var API_URL = 'https://script.google.com/macros/s/AKfycbxsoDSUl3TZ7yzNJmSawikV2eaRQe5sUndusY-WBBA0vNvNoGpDhCmXuWpnptgGNP4Jmg/exec';
+
+  var modoActual = 'entrada';
+  var productoActual = null;
+  var html5QrCode = null;
+
+  function cambiarModo(modo) {
+    modoActual = modo;
+    document.getElementById('btnModoEntrada').classList.toggle('activo', modo === 'entrada');
+    document.getElementById('btnModoSalida').classList.toggle('activo', modo === 'salida');
+    document.getElementById('camposSalida').classList.toggle('oculto', modo !== 'salida');
+    document.getElementById('btnConfirmar').className = 'btn ' + (modo === 'entrada' ? 'btn-confirmar' : 'btn-primario');
+  }
+
+  function iniciarEscaner() {
+    html5QrCode = new Html5Qrcode("reader");
+    var config = { fps: 10, qrbox: { width: 250, height: 150 } };
+
+    html5QrCode.start(
+      { facingMode: "environment" },
+      config,
+      function onScanSuccess(decodedText) {
+        html5QrCode.pause();
+        buscarProductoPorCodigo(decodedText);
+      }
+    ).catch(function(err) {
+      document.getElementById('reader').innerHTML =
+        '<p style="text-align:center;color:#b3261e;padding:20px;">No se pudo acceder a la cámara. Usá el campo manual de abajo.</p>';
+    });
+  }
+
+  function reiniciarEscaneo() {
+    if (html5QrCode) {
+      html5QrCode.resume();
+    } else {
+      iniciarEscaner();
+    }
+  }
+
+  function buscarCodigoManual() {
+    var codigo = document.getElementById('codigoManual').value.trim();
+    if (!codigo) return;
+    buscarProductoPorCodigo(codigo);
+  }
+
+  function buscarProductoPorCodigo(codigo) {
+    fetch(API_URL + '?accion=buscarProducto&codigo=' + encodeURIComponent(codigo))
+      .then(function(r) { return r.json(); })
+      .then(function(resultado) {
+        if (!resultado.encontrado) {
+          mostrarMensaje('error', 'No se encontró ningún producto con ese código.');
+          return;
+        }
+        mostrarProducto(resultado);
+      })
+      .catch(function(err) {
+        mostrarMensaje('error', 'Error buscando el producto: ' + err.message);
+      });
+  }
+
+  function mostrarProducto(prod) {
+    productoActual = prod;
+    document.getElementById('cardEscaner').classList.add('oculto');
+    document.getElementById('cardProducto').classList.remove('oculto');
+    document.getElementById('mensajeArea').innerHTML = '';
+    document.getElementById('prodNombre').innerText = prod.nombre;
+    document.getElementById('prodDescripcion').innerText = prod.descripcion || '';
+    document.getElementById('prodImagen').src = prod.imagen || 'https://via.placeholder.com/80?text=Sin+foto';
+    document.getElementById('cantidad').value = '';
+    document.getElementById('trabajo').value = '';
+    document.getElementById('entregadoA').value = '';
+  }
+
+  function cancelarProducto() {
+    productoActual = null;
+    document.getElementById('cardEscaner').classList.remove('oculto');
+    document.getElementById('cardProducto').classList.add('oculto');
+    document.getElementById('codigoManual').value = '';
+    reiniciarEscaneo();
+  }
+
+  function llamarApi(datos) {
+    return fetch(API_URL, {
+      method: 'POST',
+      body: JSON.stringify(datos)
+    }).then(function(r) { return r.json(); });
+  }
+
+  function confirmarMovimiento() {
+    var usuario = document.getElementById('usuario').value.trim();
+    var cantidad = document.getElementById('cantidad').value;
+
+    if (!usuario) { mostrarMensaje('error', 'Ingresá tu nombre antes de continuar.'); return; }
+    if (!cantidad || Number(cantidad) <= 0) { mostrarMensaje('error', 'Ingresá una cantidad válida.'); return; }
+
+    var datos = {
+      codigo: productoActual.codigo,
+      cantidad: cantidad,
+      usuario: usuario
+    };
+
+    if (modoActual === 'entrada') {
+      datos.accion = 'registrarEntrada';
+      llamarApi(datos).then(manejarRespuesta).catch(function(err) { mostrarMensaje('error', err.message); });
+    } else {
+      var trabajo = document.getElementById('trabajo').value.trim();
+      var entregadoA = document.getElementById('entregadoA').value.trim();
+      if (!trabajo || !entregadoA) {
+        mostrarMensaje('error', 'Completá trabajo y a quién se entrega.');
+        return;
+      }
+      datos.trabajo = trabajo;
+      datos.entregadoA = entregadoA;
+      datos.accion = 'registrarSalida';
+      llamarApi(datos).then(manejarRespuesta).catch(function(err) { mostrarMensaje('error', err.message); });
+    }
+  }
+
+  function manejarRespuesta(resultado) {
+    if (resultado.ok) {
+      mostrarMensaje('ok', resultado.mensaje);
+      setTimeout(cancelarProducto, 1200);
+    } else if (resultado.permitirForzar) {
+      if (confirm(resultado.mensaje + ' ¿Confirmar salida de todos modos?')) {
+        var datos = {
+          accion: 'registrarSalidaForzada',
+          codigo: productoActual.codigo,
+          cantidad: document.getElementById('cantidad').value,
+          usuario: document.getElementById('usuario').value.trim(),
+          trabajo: document.getElementById('trabajo').value.trim(),
+          entregadoA: document.getElementById('entregadoA').value.trim()
+        };
+        llamarApi(datos).then(manejarRespuesta).catch(function(err) { mostrarMensaje('error', err.message); });
+      }
+    } else {
+      mostrarMensaje('error', resultado.mensaje);
+    }
+  }
+
+  function mostrarMensaje(tipo, texto) {
+    document.getElementById('mensajeArea').innerHTML =
+      '<div class="mensaje ' + tipo + '">' + texto + '</div>';
+  }
+
+  window.onload = iniciarEscaner;
+</script>
+</body>
+</html>
