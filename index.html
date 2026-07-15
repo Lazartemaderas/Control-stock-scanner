@@ -110,7 +110,7 @@
   <div id="reader"></div>
   <button class="btn btn-secundario" onclick="reiniciarEscaneo()">🔄 Reiniciar cámara</button>
   <label style="margin-top:12px;">O ingresá el código manualmente</label>
-  <input type="text" id="codigoManual" placeholder="Código de barras" />
+  <input type="text" id="codigoManual" placeholder="Código de barras" onkeypress="if(event.key==='Enter'){event.preventDefault(); buscarCodigoManual();}" />
   <button class="btn btn-primario" onclick="buscarCodigoManual()">Buscar</button>
 </div>
 
@@ -221,6 +221,7 @@
     document.getElementById('cardEscaner').classList.remove('oculto');
     document.getElementById('cardProducto').classList.add('oculto');
     document.getElementById('codigoManual').value = '';
+    document.getElementById('codigoManual').focus();
     reiniciarEscaneo();
   }
 
@@ -287,7 +288,10 @@
       '<div class="mensaje ' + tipo + '">' + texto + '</div>';
   }
 
-  window.onload = iniciarEscaner;
+  window.onload = function() {
+    iniciarEscaner();
+    document.getElementById('codigoManual').focus();
+  };
 </script>
 </body>
 </html>
